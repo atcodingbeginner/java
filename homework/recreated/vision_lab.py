@@ -84,19 +84,37 @@ def main():
     ])
     upload = st.file_uploader("Choose an image", type=["png", "jpg", "jpeg"])
     if project == "Dance pose judge":
-        st.write("Enter the six 2D shoulder, elbow, and wrist points from a pose model.")
-        cols = st.columns(6)
+        st.write("Enter arm landmark coordinates and confidence values for each of the three pose moments.")
         labels = ["Left shoulder", "Left elbow", "Left wrist", "Right shoulder", "Right elbow", "Right wrist"]
         defaults = [(100, 100), (150, 100), (200, 100), (300, 100), (250, 100), (200, 100)]
-        pts = []
-        for col, label, default in zip(cols, labels, defaults):
+        frames = []
+        for moment, col in enumerate(st.columns(3)):
             with col:
-                st.caption(label)
-                pts.append((st.number_input("x", value=default[0], key=label + "x"), st.number_input("y", value=default[1], key=label + "y")))
+                st.subheader(f"Moment {moment + 1}")
+                points = []
+                for label, default in zip(labels, defaults):
+                    pair = st.text_input(f"{label} x,y", f"{default[0]},{default[1]}", key=f"{moment}-{label}")
+                    try:
+                        points.append(tuple(float(value.strip()) for value in pair.split(",", 1)))
+                    except ValueError:
+                        points.append((0.0, 0.0))
+                confidence = [st.slider(label + " confidence", 0.0, 1.0, 0.9, 0.05, key=f"{moment}-{label}-confidence")
+                              for label in ("Left elbow", "Left wrist", "Right elbow", "Right wrist")]
+                frames.append((points, confidence))
+        minimum_confidence = st.slider("Minimum confidence", 0.0, 1.0, 0.5, 0.05)
         if st.button("Score pose"):
-            left, right, score = pose_score(pts)
-            st.metric("T-pose match", f"{score:.1f}/100")
-            st.write(f"Left elbow: {left:.1f}°. Right elbow: {right:.1f}°.")
+            results = []
+            for moment, (points, confidence) in enumerate(frames, 1):
+                left, right, score = pose_score(points)
+                unsure = [name.lower() for name, value in zip(("Left elbow", "Left wrist", "Right elbow", "Right wrist"), confidence) if value < minimum_confidence]
+                if unsure:
+                    score = 0.0
+                results.append((score, moment, left, right, unsure))
+            best = max(results, key=lambda result: result[0])
+            st.metric("Best T-pose match", f"Moment {best[1]} · {best[0]:.1f}/100")
+            for score, moment, left, right, unsure in results:
+                warning = f"; unsure: {', '.join(unsure)}" if unsure else ""
+                st.write(f"Moment {moment}: left arm {left:.1f}°, right arm {right:.1f}°, score {score:.1f}{warning}")
         return
     if project == "Depth map check":
         data = st.text_area("Depth map rows (comma separated)", "0.2,0.4,0.8\n0.1,0.5,0.9\n0.1,0.3,0.6")
